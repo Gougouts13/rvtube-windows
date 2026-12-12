@@ -1,0 +1,222 @@
+<Window x:Class="RVTube.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        Title="RV Tube" Height="820" Width="1400" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="CenterScreen" Icon="app.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI" Background="#FAF6F3"
+        PreviewKeyDown="Window_PreviewKeyDown" Closing="Window_Closing">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Barre du haut -->
+        <Border x:Name="TopBar" Background="White" Padding="18,10" BorderBrush="#EAE1DA" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Left" Text="RV Tube" FontSize="24" FontWeight="Bold"
+                           Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,22,0"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                    <Button x:Name="DownloadsButton" Style="{StaticResource Ghost}" Margin="0,0,8,0" Click="DownloadsButton_Click"
+                            ToolTip="Afficher / masquer les téléchargements">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE896;" Margin="0,2,8,0"/>
+                            <TextBlock x:Name="DownloadsLabel" Text="Téléchargements"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource Ghost}" Margin="0,0,8,0" Click="OpenFolder_Click" ToolTip="Ouvrir Téléchargements\RV Tube">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE838;" Margin="0,2,8,0"/>
+                            <TextBlock Text="Dossier"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="UpdateButton" Style="{StaticResource Ghost}" Click="UpdateButton_Click"
+                            ToolTip="Chercher une nouvelle version de RV Tube">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" Foreground="{StaticResource Accent}" Margin="0,2,8,0"/>
+                            <TextBlock Text="Mise à jour"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Margin="10,0,0,0" Click="Search_Click" ToolTip="Rechercher">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE721;" Margin="0,2,8,0"/>
+                        <TextBlock Text="Rechercher"/>
+                    </StackPanel>
+                </Button>
+                <Grid>
+                    <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" KeyDown="SearchBox_KeyDown" TextChanged="SearchBox_TextChanged"/>
+                    <TextBlock x:Name="SearchHint" Text="Rechercher une vidéo ou coller un lien YouTube" IsHitTestVisible="False"
+                               FontSize="16" Foreground="#9A8C83" VerticalAlignment="Center" Margin="18,0,0,0"/>
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="ResultsColumn" Width="440"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Lecteur -->
+            <Grid x:Name="PlayerArea" Margin="18,16,10,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Border Background="Black">
+                    <vlc:VideoView x:Name="Video" Background="Black">
+                        <Grid x:Name="Overlay" Background="#01000000" MouseLeftButtonDown="Overlay_MouseLeftButtonDown">
+                            <TextBlock x:Name="OverlayText" Foreground="White" FontSize="18" TextWrapping="Wrap" TextAlignment="Center"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" MaxWidth="700"
+                                       Text="Recherchez une vidéo en haut, ou collez un lien YouTube.&#x0a;&#x0a;Aucune publicité · téléchargement en un clic"/>
+                        </Grid>
+                    </vlc:VideoView>
+                </Border>
+
+                <!-- Commandes de lecture -->
+                <Border Grid.Row="1" Background="#141110" Padding="8,4">
+                    <DockPanel>
+                        <Button x:Name="PlayButton" DockPanel.Dock="Left" Style="{StaticResource PlayerBtn}" Content="&#xE768;"
+                                Click="PlayPause_Click" ToolTip="Lecture / pause (Espace)"/>
+                        <TextBlock x:Name="TimeText" DockPanel.Dock="Left" Foreground="#E6DDD7" FontSize="13" VerticalAlignment="Center"
+                                   Margin="8,0,12,0" Text="0:00 / 0:00" MinWidth="96"/>
+                        <Button x:Name="FullButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE740;"
+                                Click="Fullscreen_Click" ToolTip="Plein écran (F, Échap pour sortir)"/>
+                        <Slider x:Name="VolumeSlider" DockPanel.Dock="Right" Width="100" Minimum="0" Maximum="100" Value="100"
+                                VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="Volume_ValueChanged" ToolTip="Volume (flèches haut/bas)"
+                                Focusable="False"/>
+                        <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource Icons}" Text="&#xE767;" Foreground="White"
+                                   FontSize="16" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                        <Slider x:Name="PosSlider" Minimum="0" Maximum="1" VerticalAlignment="Center" IsMoveToPointEnabled="True"
+                                Focusable="False" PreviewMouseLeftButtonDown="Pos_MouseDown" PreviewMouseLeftButtonUp="Pos_MouseUp"
+                                ToolTip="Avancer / reculer (flèches gauche/droite : 10 s)"/>
+                    </DockPanel>
+                </Border>
+
+                <!-- Titre et boutons -->
+                <StackPanel x:Name="InfoPanel" Grid.Row="2" Margin="2,14,2,0">
+                    <TextBlock x:Name="TitleText" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis" MaxHeight="60"/>
+                    <DockPanel Margin="0,8,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="DownloadButton" Style="{StaticResource Btn}" Click="Download_Click" IsEnabled="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE896;" Margin="0,2,8,0"/>
+                                    <TextBlock Text="Télécharger"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CopyButton" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="CopyLink_Click" IsEnabled="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE71B;" Margin="0,2,8,0"/>
+                                    <TextBlock Text="Copier le lien"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <TextBlock x:Name="SubText" FontSize="14" Foreground="{StaticResource Muted}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </StackPanel>
+
+                <!-- Téléchargements -->
+                <Border x:Name="DownloadsPanel" Grid.Row="3" Margin="0,14,0,0" Background="White" CornerRadius="10"
+                        BorderBrush="#EAE1DA" BorderThickness="1" Padding="14,10" Visibility="Collapsed">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Téléchargements" FontWeight="SemiBold" FontSize="15"
+                                   Foreground="{StaticResource Ink}" Margin="0,0,0,6"/>
+                        <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="DownloadsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,5">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="12,4" Margin="10,0,0,0"
+                                                    Content="Annuler" Click="CancelDownload_Click" Tag="{Binding}"
+                                                    Visibility="{Binding Running, Converter={StaticResource BoolVis}}"/>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="12,4" Margin="10,0,0,0"
+                                                    Content="Ouvrir" Click="OpenDownload_Click" Tag="{Binding}"
+                                                    Visibility="{Binding Done, Converter={StaticResource BoolVis}}"/>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" FontSize="13" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis"/>
+                                                <ProgressBar Value="{Binding Progress}" Height="5" Margin="0,4,0,2" Foreground="{StaticResource Accent}"
+                                                             Background="#F1EBE6" BorderThickness="0"/>
+                                                <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- Résultats -->
+            <Border x:Name="ResultsPanel" Grid.Column="1" Background="White" BorderBrush="#EAE1DA" BorderThickness="1,0,0,0">
+                <DockPanel>
+                    <TextBlock x:Name="ResultsHeader" DockPanel.Dock="Top" Text="Résultats" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{StaticResource Accent}" Margin="16,14,16,6"/>
+                    <Grid>
+                        <ListBox x:Name="Results" BorderThickness="0" Background="Transparent" SelectionChanged="Results_SelectionChanged"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
+                                 ScrollViewer.ScrollChanged="Results_ScrollChanged" HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="10,6"/>
+                                    <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="b" Background="Transparent" CornerRadius="10" Margin="6,2" Padding="{TemplateBinding Padding}"
+                                                        BorderThickness="2" BorderBrush="Transparent">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="b" Property="Background" Value="#F6EFEA"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="b" Property="Background" Value="#FCE6DA"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <Grid DockPanel.Dock="Left" Width="168" Height="94" Margin="0,0,12,0">
+                                            <Border CornerRadius="8" Background="#E9E2DD" ClipToBounds="True">
+                                                <Image Source="{Binding Thumb, Converter={StaticResource Thumb}}" Stretch="UniformToFill"/>
+                                            </Border>
+                                            <Border Background="#CC000000" CornerRadius="4" Padding="5,1" Margin="5"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                                <TextBlock Text="{Binding Duration}" Foreground="White" FontSize="11.5" FontWeight="SemiBold"/>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel VerticalAlignment="Top">
+                                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                                                       TextWrapping="Wrap" MaxHeight="58" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Author}" FontSize="12.5" Foreground="{StaticResource Muted}" Margin="0,4,0,0"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="ResultsEmpty" Text="Les résultats de recherche s'afficheront ici." Foreground="{StaticResource Muted}"
+                                   FontSize="14" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="30"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

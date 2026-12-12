@@ -1,0 +1,75 @@
+name: Mise a jour automatique
+
+on:
+  schedule:
+    - cron: '29 5 * * *'   # chaque jour
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Nouvelle version de YoutubeExplode ?
+        id: check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $proj = 'RVTube.csproj'
+          $x = Get-Content $proj -Raw
+          $cur = [regex]::Match($x, 'Include="YoutubeExplode" Version="([^"]+)"').Groups[1].Value
+          $vers = (Invoke-RestMethod 'https://api.nuget.org/v3-flatcontainer/youtubeexplode/index.json').versions |
+                  Where-Object { $_ -notmatch '-' }
+          $latest = $vers | Sort-Object { [version]$_ } | Select-Object -Last 1
+          Write-Host "YoutubeExplode : actuel $cur, dernier $latest"
+          if ([version]$latest -gt [version]$cur) {
+            $x = $x.Replace("Include=""YoutubeExplode"" Version=""$cur""", "Include=""YoutubeExplode"" Version=""$latest""")
+            $x = [regex]::Replace($x, '<Version>(\d+)\.(\d+)\.(\d+)</Version>', {
+                   param($m) "<Version>$($m.Groups[1].Value).$($m.Groups[2].Value).$([int]$m.Groups[3].Value + 1)</Version>" })
+            Set-Content $proj $x -NoNewline -Encoding utf8
+            "bumped=true" >> $env:GITHUB_OUTPUT
+          }
+          $ver = [regex]::Match((Get-Content $proj -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          gh release view "v$ver" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "v$ver deja publiee"; "publish=false" >> $env:GITHUB_OUTPUT }
+          else { Write-Host "v$ver a publier"; "publish=true" >> $env:GITHUB_OUTPUT }
+          $global:LASTEXITCODE = 0
+
+      - name: Compiler
+        if: steps.check.outputs.publish == 'true'
+        shell: pwsh
+        run: >
+          dotnet publish RVTube.csproj -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true -p:DebugType=none
+          -p:UpdateRepo=${{ github.repository }} -o out
+
+      - name: Enregistrer la nouvelle version dans le code
+        if: steps.check.outputs.publish == 'true' && steps.check.outputs.bumped == 'true'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Version ${{ steps.check.outputs.version }} : YoutubeExplode mis a jour"
+          git push
+
+      - name: Publier
+        if: steps.check.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.check.outputs.version }}"
+          gh release create "v$v" out/RVTube.exe --title "RV Tube $v (Windows)" `
+            --notes "RVTube.exe : remplacez l'ancien fichier, ou cliquez sur « Mise à jour » dans l'application."
