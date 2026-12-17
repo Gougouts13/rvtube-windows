@@ -82,6 +82,8 @@ public partial class MainWindow
             Action("", "Tout lire", () => _ = PlayAllAsync(shuffle: false), primary: true);
             Action("", "Aléatoire", () => _ = PlayAllAsync(shuffle: true));
             Action("", "Enregistrer dans mes playlists", () => _ = SaveYtPlaylistAsync(items, more, title));
+            var dl = Action("", "Télécharger tout", () => { });
+            dl.Click += (_, _) => DownloadAllMenu(dl, ShownVideos(items, more), title);
         }
         Buttons("Playlist YouTube");
         try
@@ -319,13 +321,20 @@ public partial class MainWindow
         Action("", "Tout lire", () => _ = PlayAllAsync(shuffle: false), primary: true);
         Action("", "Aléatoire", () => _ = PlayAllAsync(shuffle: true));
         Action("", "Enregistrer dans mes playlists", () => _ = SaveYtPlaylistAsync(items, null, "Playlist partagée"));
+        var dlShared = Action("", "Télécharger tout", () => { });
+        dlShared.Click += (_, _) => DownloadAllMenu(dlShared, ShownVideos(items, null), "Playlist partagée");
         var found = new VideoItem?[ids.Count];
         using var sem = new SemaphoreSlim(4);
         await Task.WhenAll(ids.Select(async (id, i) =>
         {
             await sem.WaitAsync();
             try { found[i] = Yt.Item(await Yt.Client.Videos.GetAsync(id)); }
-            catch { }
+            catch
+            {
+                // Titre indisponible (YouTube limite parfois ces requêtes) : on garde la vidéo quand même
+                found[i] = new PlEntry { Id = id, Title = $"Vidéo {i + 1} ({id})",
+                                         Thumb = $"https://i.ytimg.com/vi/{id}/mqdefault.jpg" }.ToItem();
+            }
             finally { sem.Release(); }
         }));
         if (!ReferenceEquals(_shown, items)) return;
@@ -346,6 +355,8 @@ public partial class MainWindow
         Action("", "Mes playlists", ShowMineIndex);
         Action("", "Tout lire", () => _ = PlayAllAsync(shuffle: false), primary: true);
         Action("", "Aléatoire", () => _ = PlayAllAsync(shuffle: true));
+        var dlMine = Action("", "Télécharger tout", () => { });
+        dlMine.Click += (_, _) => DownloadAllMenu(dlMine, ShownVideos(items, null), p.Name);
         var share = Action("", "Partager", () => { });
         share.Click += (_, _) => SharePlaylist(p, share);
         Action("", "Renommer", () =>
@@ -469,6 +480,13 @@ public partial class MainWindow
             case "yt":
                 Item("Ouvrir la playlist", () => _ = OpenYtPlaylistAsync(v.Id, autoplay: false, startId: null));
                 Item("Tout lire", () => _ = OpenYtPlaylistAsync(v.Id, autoplay: true, startId: null));
+                Item("Télécharger toute la playlist…", () => DownloadAllMenu(c, async () =>
+                {
+                    ShowToast("Lecture de toute la playlist…");
+                    var all = new ObservableCollection<VideoItem>();
+                    await LoadAllAsync(all, Yt.Pager(Yt.Client.Playlists.GetVideosAsync(v.Id), x => Yt.Item(x)));
+                    return all.ToList();
+                }, v.Title));
                 Item("Copier le lien", () => Clipboard.SetText("https://www.youtube.com/playlist?list=" + v.Id));
                 break;
             case "mine":
@@ -478,6 +496,7 @@ public partial class MainWindow
                 menu.Items.Add(new Separator());
                 Item("Partager…", () => SharePlaylist(pl, c), pl.Items.Count > 0);
                 Item("Sauvegarder dans un fichier…", () => ExportFile(new[] { pl }, pl.Name));
+                Item("Télécharger toute la playlist…", () => DownloadAllMenu(c, () => Task.FromResult(pl.Items.Select(e => e.ToItem()).ToList()), pl.Name), pl.Items.Count > 0);
                 break;
         }
         menu.IsOpen = true;

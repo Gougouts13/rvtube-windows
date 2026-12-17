@@ -73,6 +73,10 @@ public sealed class DownloadItem : INotifyPropertyChanged
     double _progress;
     bool _done;
     public string? FilePath { get; set; }
+    /// <summary>Dossier, nom de fichier et titre (métadonnées) imposés, pour les playlists.</summary>
+    public string? Folder { get; init; }
+    public string? FileBase { get; init; }
+    public string? MetaTitle { get; init; }
     public string Status { get => _status; set { _status = value; On(); } }
     public double Progress { get => _progress; set { _progress = value; On(); } }
     public bool Done { get => _done; set { _done = value; On(); On(nameof(Running)); } }
@@ -170,6 +174,23 @@ public static class Yt
         m.GetAudioOnlyStreams().Where(s => s.Container == Container.Mp4).OrderByDescending(s => s.Bitrate).FirstOrDefault()
         ?? (IStreamInfo?)m.GetAudioOnlyStreams().OrderByDescending(s => s.Bitrate).FirstOrDefault();
 
+    public static string ExtensionOf(string kind) => kind switch { "m4a" => ".m4a", "mp3" => ".mp3", _ => ".mp4" };
+
+    /// <summary>Format pour un téléchargement de playlist : vidéo jusqu'à maxHeight, ou son seul.</summary>
+    public static DownloadChoice ChoiceFor(StreamManifest m, string kind, int maxHeight)
+    {
+        var audio = BestAudio(m) ?? throw new InvalidOperationException("pas de son disponible");
+        if (kind != "video") return new DownloadChoice { Label = kind, Audio = audio, Kind = kind };
+        var all = m.GetVideoOnlyStreams().ToList();
+        if (all.Count == 0) throw new InvalidOperationException("pas d'image disponible");
+        var under = all.Where(s => s.VideoQuality.MaxHeight <= maxHeight).ToList();
+        var pool = under.Count > 0 ? under : all.Where(s => s.VideoQuality.MaxHeight == all.Min(x => x.VideoQuality.MaxHeight)).ToList();
+        var v = pool.OrderByDescending(s => s.VideoQuality.MaxHeight)
+                    .ThenByDescending(s => s.VideoCodec.StartsWith("avc1"))
+                    .ThenByDescending(s => s.Container == Container.Mp4).First();
+        return new DownloadChoice { Label = v.VideoQuality.Label, Video = v, Audio = audio, Kind = "video" };
+    }
+
     public static List<DownloadChoice> Choices(StreamManifest m)
     {
         var res = new List<DownloadChoice>();
@@ -206,7 +227,8 @@ public static class Yt
     public static async Task DownloadAsync(DownloadItem item, DownloadChoice c)
     {
         var ct = item.Cts.Token;
-        var dir = DownloadFolder;
+        var dir = item.Folder ?? DownloadFolder;
+        Directory.CreateDirectory(dir);
         var stamp = Guid.NewGuid().ToString("N")[..8];
         var vPart = Path.Combine(dir, $".rvtube-{stamp}.video");
         var aPart = Path.Combine(dir, $".rvtube-{stamp}.audio");
@@ -232,14 +254,14 @@ public static class Yt
 
             item.Status = "Assemblage…";
             var ext = c.Kind switch { "m4a" => ".m4a", "mp3" => ".mp3", _ => ".mp4" };
-            var output = UniquePath(dir, SafeName(item.Title), ext);
+            var output = UniquePath(dir, SafeName(item.FileBase ?? item.Title), ext);
             var args = c.Kind switch
             {
                 "m4a" => $"-i \"{aPart}\" -vn -c copy -movflags +faststart",
                 "mp3" => $"-i \"{aPart}\" -vn -c:a libmp3lame -q:a 2",
                 _ => $"-i \"{vPart}\" -i \"{aPart}\" -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart",
             };
-            await RunFfmpegAsync($"-y -hide_banner -loglevel error {args} -metadata title=\"{item.Title.Replace("\"", "'")}\" \"{output}\"", ct);
+            await RunFfmpegAsync($"-y -hide_banner -loglevel error {args} -metadata title=\"{(item.MetaTitle ?? item.Title).Replace("\"", "'")}\" \"{output}\"", ct);
             item.FilePath = output;
             item.Progress = 100;
             item.Status = "Terminé  —  " + Path.GetFileName(output);
@@ -337,7 +359,7 @@ public static class Yt
         if (p.ExitCode != 0) throw new InvalidOperationException("assemblage impossible : " + (await err).Trim());
     }
 
-    static string SafeName(string s)
+    public static string SafeName(string s)
     {
         foreach (var ch in Path.GetInvalidFileNameChars()) s = s.Replace(ch, ' ');
         s = string.Join(' ', s.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim().TrimEnd('.');

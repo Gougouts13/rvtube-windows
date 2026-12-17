@@ -633,6 +633,9 @@ public partial class MainWindow : Window
     {
         var running = _downloads.Count(d => d.Running);
         DownloadsLabel.Text = running > 0 ? $"Téléchargements ({running})" : "Téléchargements";
+        DownloadsTitle.Text = running > 0 ? $"Téléchargements  ·  {running} en cours ou en attente" : "Téléchargements";
+        CancelAllButton.Visibility = running > 1 ? Visibility.Visible : Visibility.Collapsed;
+        ClearDownloadsButton.Visibility = _downloads.Any(d => d.Done) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void DownloadsButton_Click(object s, RoutedEventArgs e)

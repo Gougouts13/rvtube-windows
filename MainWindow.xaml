@@ -157,8 +157,16 @@
                 <Border x:Name="DownloadsPanel" Grid.Row="3" Margin="0,14,0,0" Background="White" CornerRadius="10"
                         BorderBrush="#EAE1DA" BorderThickness="1" Padding="14,10" Visibility="Collapsed">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Top" Text="Téléchargements" FontWeight="SemiBold" FontSize="15"
-                                   Foreground="{StaticResource Ink}" Margin="0,0,0,6"/>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="ClearDownloadsButton" Style="{StaticResource Ghost}" Padding="10,3" FontSize="12"
+                                        Content="Effacer les terminés" Click="ClearDownloads_Click" Margin="0,0,6,0"/>
+                                <Button x:Name="CancelAllButton" Style="{StaticResource Ghost}" Padding="10,3" FontSize="12"
+                                        Content="Tout annuler" Click="CancelAll_Click" Visibility="Collapsed"/>
+                            </StackPanel>
+                            <TextBlock x:Name="DownloadsTitle" Text="Téléchargements" FontWeight="SemiBold" FontSize="15"
+                                       Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
                             <ItemsControl x:Name="DownloadsList">
                                 <ItemsControl.ItemTemplate>
