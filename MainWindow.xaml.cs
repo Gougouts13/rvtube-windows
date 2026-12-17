@@ -43,6 +43,9 @@ public partial class MainWindow : Window
     bool _loadingMore, _dragging, _fullscreen;
     string? _currentId, _currentTitle;
     StreamManifest? _manifest;
+    YoutubeExplode.Videos.Video? _info;
+    string? _keyV, _keyA;          // flux du lecteur dans le relais
+    bool _wasCasting;
     WindowState _stateBeforeFull;
 
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
@@ -67,6 +70,9 @@ public partial class MainWindow : Window
             SetPlaying(false);
             ShowMessage("La lecture a échoué.\n\nSi cela arrive pour toutes les vidéos, cliquez sur « Mise à jour ».");
         });
+
+        CastSession.Changed += () => Dispatcher.BeginInvoke(UpdateCastUi);
+        UpdateVpnLabel();
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => UpdateTime();
@@ -144,7 +150,9 @@ public partial class MainWindow : Window
     {
         _currentId = id;
         _manifest = null;
+        _info = null;
         DownloadButton.IsEnabled = false;
+        CastButton.IsEnabled = false;
         CopyButton.IsEnabled = true;
         TitleText.Text = title ?? "";
         SubText.Text = "";
@@ -156,25 +164,49 @@ public partial class MainWindow : Window
             var manifest = await Yt.Client.Videos.Streams.GetManifestAsync(id);
             if (id != _currentId) return;
             _manifest = manifest;
+            DownloadButton.IsEnabled = true;
+            CastButton.IsEnabled = true;
+
+            if (CastSession.Active && CastSession.Device is { } dev)
+            {
+                // Diffusion en cours : la nouvelle vidéo part sur le même appareil
+                _info = await videoTask;
+                if (id != _currentId) return;
+                ShowInfo(_info);
+                await CastToAsync(dev);
+                return;
+            }
+
             var (v, a) = Yt.PickPlayback(manifest);
-            var media = new Media(_vlc, new Uri(v));
-            if (a != null) media.AddSlave(MediaSlaveType.Audio, 4, a);
+            Relay.Remove(_keyV); Relay.Remove(_keyA);
+            _keyV = Relay.Put("pv", new Relay.Src(v.Url, v.Size.Bytes, v.Container.Name == "webm" ? "video/webm" : "video/mp4"));
+            _keyA = a == null ? null : Relay.Put("pa", new Relay.Src(a.Url, a.Size.Bytes, a.Container.Name == "webm" ? "audio/webm" : "audio/mp4"));
+            var media = new Media(_vlc, new Uri($"http://127.0.0.1:{Relay.LocalPort}/s/{_keyV}"));
+            if (_keyA != null) media.AddSlave(MediaSlaveType.Audio, 4, $"http://127.0.0.1:{Relay.LocalPort}/s/{_keyA}");
             _mp.Play(media);
             media.Dispose();
-            DownloadButton.IsEnabled = true;
 
             var info = await videoTask;
             if (id != _currentId) return;
-            _currentTitle = info.Title;
-            TitleText.Text = info.Title;
-            Title = info.Title + " — RV Tube";
-            SubText.Text = $"{info.Author.ChannelTitle}  ·  {info.Engagement.ViewCount:N0} vues  ·  {info.UploadDate:d MMMM yyyy}";
+            _info = info;
+            ShowInfo(info);
         }
         catch (Exception ex)
         {
             if (id != _currentId) return;
             ShowMessage("Impossible de charger la vidéo\n" + ex.Message +
-                        "\n\nSi cela arrive pour toutes les vidéos, cliquez sur « Mise à jour ».");
+                        "\n\nSi cela arrive pour toutes les vidéos, cliquez sur « Mise à jour »." +
+                        (Vpn.Active ? "\nLe VPN est actif : YouTube bloque parfois les adresses des VPN, essayez sans." : ""));
+        }
+    }
+
+    void ShowInfo(YoutubeExplode.Videos.Video info)
+    {
+        {
+            _currentTitle = info.Title;
+            TitleText.Text = info.Title;
+            Title = info.Title + " — RV Tube";
+            SubText.Text = $"{info.Author.ChannelTitle}  ·  {info.Engagement.ViewCount:N0} vues  ·  {info.UploadDate:d MMMM yyyy}";
         }
     }
 
@@ -194,6 +226,17 @@ public partial class MainWindow : Window
 
     void UpdateTime()
     {
+        if (CastSession.Active)
+        {
+            var dur = CastSession.Duration;
+            PlayButton.Content = CastSession.PlayerState == "PLAYING" ? "" : "";
+            if (dur <= 0) return;
+            if (!_dragging) PosSlider.Value = Math.Clamp(CastSession.Position / dur, 0, 1);
+            var at = _dragging ? PosSlider.Value * dur : CastSession.Position;
+            TimeText.Text = Yt.FormatTime(TimeSpan.FromSeconds(Math.Max(0, at))) + " / " + Yt.FormatTime(TimeSpan.FromSeconds(dur));
+            if (++_castTicks % 12 == 0) _ = CastSession.RefreshAsync();
+            return;
+        }
         var len = _mp.Length;
         if (len <= 0) return;
         var t = Math.Max(0, _mp.Time);
@@ -206,6 +249,11 @@ public partial class MainWindow : Window
 
     void TogglePlay()
     {
+        if (CastSession.Active)
+        {
+            _ = CastSession.PlayerState == "PLAYING" ? CastSession.PauseAsync() : CastSession.PlayAsync();
+            return;
+        }
         if (_mp.Media == null) return;
         if (_mp.State == VLCState.Ended)
         {
@@ -218,6 +266,7 @@ public partial class MainWindow : Window
 
     void Seek(long deltaMs)
     {
+        if (CastSession.Active) { _ = CastSession.SeekAsync(CastSession.Position + deltaMs / 1000.0); return; }
         if (_mp.Length <= 0) return;
         _mp.Time = Math.Clamp(_mp.Time + deltaMs, 0, _mp.Length - 500);
     }
@@ -229,14 +278,124 @@ public partial class MainWindow : Window
         // Laisser le curseur se placer, puis aller à cet endroit
         Dispatcher.BeginInvoke(() =>
         {
-            if (_mp.Length > 0) _mp.Position = (float)PosSlider.Value;
+            if (CastSession.Active) { if (CastSession.Duration > 0) _ = CastSession.SeekAsync(PosSlider.Value * CastSession.Duration); }
+            else if (_mp.Length > 0) _mp.Position = (float)PosSlider.Value;
             _dragging = false;
         }, DispatcherPriority.Input);
     }
 
     void Volume_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (CastSession.Active) { _ = CastSession.SetVolumeAsync(e.NewValue / 100); return; }
         if (_mp != null) _mp.Volume = (int)e.NewValue;
+    }
+
+    // ---------- VPN ----------
+
+    void Vpn_Click(object s, RoutedEventArgs e)
+    {
+        if (Vpn.ShowDialog(this)) UpdateVpnLabel();
+    }
+
+    void UpdateVpnLabel()
+    {
+        VpnLabel.Text = Vpn.Active ? "VPN actif" : "VPN";
+        VpnIcon.Foreground = Vpn.Active ? (System.Windows.Media.Brush)FindResource("Accent") : (System.Windows.Media.Brush)FindResource("Ink");
+        VpnLabel.FontWeight = Vpn.Active ? FontWeights.Bold : FontWeights.SemiBold;
+    }
+
+    // ---------- Diffusion sur Chromecast ----------
+
+    int _castTicks;
+
+    async void Cast_Click(object s, RoutedEventArgs e)
+    {
+        if (CastSession.Active) { await CastSession.StopAsync(); return; }
+        var dev = await PickDeviceAsync();
+        if (dev != null) await CastToAsync(dev);
+    }
+
+    /// <summary>Fenêtre de choix de l'appareil (recherche sur le réseau local).</summary>
+    async Task<CastDevice?> PickDeviceAsync()
+    {
+        var list = new ListBox { Height = 220, FontSize = 15, Margin = new Thickness(0, 8, 0, 12) };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = (System.Windows.Media.Brush)FindResource("Muted") };
+        var rescan = new Button { Content = "Rechercher à nouveau", Style = (Style)FindResource("Ghost"), Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Annuler", Style = (Style)FindResource("Ghost"), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+        var ok = new Button { Content = "Caster", Style = (Style)FindResource("Btn"), IsDefault = true, IsEnabled = false };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(rescan); buttons.Children.Add(cancel); buttons.Children.Add(ok);
+        var panel = new StackPanel { Margin = new Thickness(22) };
+        panel.Children.Add(status); panel.Children.Add(list); panel.Children.Add(buttons);
+        var w = new Window
+        {
+            Title = "Caster sur… — RV Tube", Owner = this, Width = 520, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = System.Windows.Media.Brushes.White, Content = panel, FontFamily = FontFamily,
+        };
+        CastDevice? chosen = null;
+        list.SelectionChanged += (_, _) => ok.IsEnabled = list.SelectedItem != null;
+        list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is CastDevice d) { chosen = d; w.DialogResult = true; } };
+        ok.Click += (_, _) => { chosen = list.SelectedItem as CastDevice; w.DialogResult = true; };
+        async Task Scan()
+        {
+            rescan.IsEnabled = false;
+            status.Text = "Recherche des Chromecast sur le réseau…";
+            var found = await CastDiscovery.ScanAsync(TimeSpan.FromSeconds(4));
+            list.ItemsSource = found;
+            if (found.Count > 0) { list.SelectedIndex = 0; status.Text = "Choisissez l'appareil :"; }
+            else status.Text = "Aucun Chromecast trouvé.\nLe PC doit être sur le même réseau que le Chromecast. " +
+                               "Si PIA est allumé sur ce PC, activez « Autoriser l'accès au réseau local » (Allow LAN) dans ses réglages.";
+            rescan.IsEnabled = true;
+        }
+        rescan.Click += async (_, _) => await Scan();
+        w.Loaded += async (_, _) => await Scan();
+        return w.ShowDialog() == true ? chosen : null;
+    }
+
+    async Task CastToAsync(CastDevice dev)
+    {
+        var id = _currentId;
+        if (id == null) return;
+        CastButton.IsEnabled = false;
+        ShowMessage($"Connexion à « {dev.Name} »…");
+        try
+        {
+            await Task.Run(() => _mp.Stop());
+            _manifest ??= await Yt.Client.Videos.Streams.GetManifestAsync(id);
+            _info ??= await Yt.Client.Videos.GetAsync(id);
+            var info = _info;
+            var manifest = _manifest;
+            var thumb = info.Thumbnails.OrderByDescending(t => t.Resolution.Width).FirstOrDefault()?.Url;
+            await CastSession.StartAsync(dev, ip => CastSession.BuildMediaAsync(manifest, info.Title, info.Author.ChannelTitle,
+                thumb, info.Duration ?? TimeSpan.Zero, ip, dev.Video));
+            _wasCasting = true;
+            ShowMessage($"Diffusion sur « {dev.Name} »\n\n{info.Title}\n\nLes commandes ci-dessous pilotent l'appareil.");
+        }
+        catch (Exception ex)
+        {
+            ShowMessage(null);
+            MessageBox.Show(this, ex.Message + "\n\nVérifiez que l'appareil est allumé et sur le même réseau que ce PC.\n" +
+                "Si Windows a demandé d'autoriser RV Tube sur le réseau, il faut accepter (réseaux privés).\n" +
+                "Si PIA est allumé sur ce PC, activez « Allow LAN » dans ses réglages.",
+                "Diffusion impossible", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            CastButton.IsEnabled = true;
+            UpdateCastUi();
+        }
+    }
+
+    void UpdateCastUi()
+    {
+        CastLabel.Text = CastSession.Active ? "Arrêter la diffusion" : "Caster";
+        if (!CastSession.Active && _wasCasting)
+        {
+            _wasCasting = false;
+            PlayButton.Content = "";
+            ShowMessage("Diffusion terminée.\n\nCliquez sur une vidéo pour la regarder ici, ou sur « Caster ».");
+        }
     }
 
     void Overlay_MouseLeftButtonDown(object s, MouseButtonEventArgs e)
@@ -379,6 +538,7 @@ public partial class MainWindow : Window
             return;
         }
         foreach (var d in _downloads) d.Cts.Cancel();
+        if (CastSession.Active) Task.Run(CastSession.StopAsync).Wait(1500);
         SetThreadExecutionState(ES_CONTINUOUS);
         var mp = _mp;
         Task.Run(() => { mp.Stop(); }).Wait(2000);

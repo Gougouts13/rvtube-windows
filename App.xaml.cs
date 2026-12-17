@@ -15,6 +15,7 @@ public partial class App : Application
         };
 
         Updater.CleanupOldVersion();
+        Vpn.Init();   // avant tout accès à internet
 
         // Moteur vidéo VLC livré dans le dossier de l'application
         var vlcDir = Path.Combine(App.Dir, "libvlc", "win-x64");

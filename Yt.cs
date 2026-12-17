@@ -12,13 +12,36 @@ using Container = YoutubeExplode.Videos.Streams.Container;
 namespace RVTube;
 
 /// <summary>Une vidéo dans la liste des résultats.</summary>
-public sealed class VideoItem
+public sealed class VideoItem : INotifyPropertyChanged
 {
     public required string Id { get; init; }
     public required string Title { get; init; }
     public required string Author { get; init; }
     public string Duration { get; init; } = "";
     public string? Thumb { get; init; }
+
+    System.Windows.Media.ImageSource? _image;
+    /// <summary>Miniature, téléchargée par le client de l'appli (donc par le VPN s'il est actif).</summary>
+    public System.Windows.Media.ImageSource? Image { get => _image; private set { _image = value; PropertyChanged?.Invoke(this, new(nameof(Image))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public async Task LoadImageAsync()
+    {
+        if (Thumb == null) return;
+        try
+        {
+            var bytes = await Yt.Http.GetByteArrayAsync(Thumb);
+            var b = new System.Windows.Media.Imaging.BitmapImage();
+            b.BeginInit();
+            b.StreamSource = new MemoryStream(bytes);
+            b.DecodePixelWidth = 336;
+            b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            b.EndInit();
+            b.Freeze();
+            Image = b;
+        }
+        catch { }
+    }
 }
 
 /// <summary>Un choix proposé dans le menu « Télécharger ».</summary>
@@ -49,8 +72,15 @@ public sealed class DownloadItem : INotifyPropertyChanged
 
 public static class Yt
 {
-    public static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
-    public static readonly YoutubeClient Client = new(Http);
+    /// <summary>Client HTTP de toute l'appli ; reconstruit quand le VPN est activé ou coupé.</summary>
+    public static HttpClient Http { get; private set; } = new(Vpn.Handler(null)) { Timeout = TimeSpan.FromSeconds(60) };
+    public static YoutubeClient Client { get; private set; } = new(Http);
+
+    public static void Rebuild(Vpn.Settings? vpn)
+    {
+        Http = new HttpClient(Vpn.Handler(vpn)) { Timeout = TimeSpan.FromSeconds(60) };
+        Client = new YoutubeClient(Http);
+    }
 
     public static string FormatTime(TimeSpan t) =>
         t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
@@ -70,23 +100,35 @@ public static class Yt
                 Thumb = v.Thumbnails.OrderBy(t => Math.Abs(t.Resolution.Width - 336)).FirstOrDefault()?.Url,
             });
         }
+        foreach (var v in list) _ = v.LoadImageAsync();
         return list;
     }
 
-    /// <summary>Flux pour la lecture : vidéo H.264 jusqu'à 1080p + meilleur son.</summary>
-    public static (string video, string? audio) PickPlayback(StreamManifest m)
+    /// <summary>Flux pour la lecture : vidéo H.264 jusqu'à 1080p + meilleur son (ou flux tout-en-un).</summary>
+    public static (IStreamInfo video, IStreamInfo? audio) PickPlayback(StreamManifest m)
     {
         var audio = BestAudio(m);
         var vids = m.GetVideoOnlyStreams().Where(s => s.VideoQuality.MaxHeight <= 1080).ToList();
         var v = vids.Where(s => s.VideoCodec.StartsWith("avc1")).OrderByDescending(s => s.VideoQuality).FirstOrDefault()
                 ?? vids.OrderByDescending(s => s.VideoQuality).FirstOrDefault();
-        if (v != null && audio != null) return (v.Url, audio.Url);
+        if (v != null && audio != null) return (v, audio);
         var muxed = m.GetMuxedStreams().GetWithHighestVideoQuality()
                     ?? throw new InvalidOperationException("Aucun flux lisible pour cette vidéo.");
-        return (muxed.Url, null);
+        return (muxed, null);
     }
 
-    static IStreamInfo? BestAudio(StreamManifest m) =>
+    /// <summary>Flux pour le Chromecast : vidéos H.264/MP4 jusqu'à 1080p (3 max) + son AAC/MP4.</summary>
+    public static (List<VideoOnlyStreamInfo> videos, IStreamInfo? audio) PickCast(StreamManifest m)
+    {
+        var vids = m.GetVideoOnlyStreams()
+            .Where(s => s.Container == Container.Mp4 && s.VideoCodec.StartsWith("avc1") && s.VideoQuality.MaxHeight <= 1080)
+            .GroupBy(s => s.VideoQuality.MaxHeight).Select(g => g.OrderByDescending(s => s.VideoQuality.Framerate).First())
+            .OrderByDescending(s => s.VideoQuality.MaxHeight).Take(3).ToList();
+        var audio = m.GetAudioOnlyStreams().Where(s => s.Container == Container.Mp4).OrderByDescending(s => s.Bitrate).FirstOrDefault();
+        return (vids, audio);
+    }
+
+    public static IStreamInfo? BestAudio(StreamManifest m) =>
         m.GetAudioOnlyStreams().Where(s => s.Container == Container.Mp4).OrderByDescending(s => s.Bitrate).FirstOrDefault()
         ?? (IStreamInfo?)m.GetAudioOnlyStreams().OrderByDescending(s => s.Bitrate).FirstOrDefault();
 
