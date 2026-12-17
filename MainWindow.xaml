@@ -54,7 +54,7 @@
                 </Button>
                 <Grid>
                     <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" KeyDown="SearchBox_KeyDown" TextChanged="SearchBox_TextChanged"/>
-                    <TextBlock x:Name="SearchHint" Text="Rechercher une vidéo ou coller un lien YouTube (vidéo ou playlist)" IsHitTestVisible="False"
+                    <TextBlock x:Name="SearchHint" Text="Rechercher une vidéo ou coller un lien YouTube (vidéo, playlist ou lien partagé)" IsHitTestVisible="False"
                                FontSize="16" Foreground="#9A8C83" VerticalAlignment="Center" Margin="18,0,0,0"/>
                 </Grid>
             </DockPanel>

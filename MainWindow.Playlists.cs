@@ -120,7 +120,7 @@ public partial class MainWindow
         }
     }
 
-    async Task SaveYtPlaylistAsync(ObservableCollection<VideoItem> items, Func<int, Task<List<VideoItem>>> more, string title)
+    async Task SaveYtPlaylistAsync(ObservableCollection<VideoItem> items, Func<int, Task<List<VideoItem>>>? more, string title)
     {
         var name = Prompt("Enregistrer dans mes playlists", "Nom de la playlist :", title);
         if (name == null) return;
@@ -169,6 +169,170 @@ public partial class MainWindow
             ShowMineIndex();
             ShowToast($"Playlist « {p.Name} » créée");
         }, primary: true);
+        var import = Action("", "Importer", () => { });
+        import.Click += (_, _) => ShowMenu(import,
+            ("Un fichier (sauvegarde RV Tube ou liste de liens)…", ImportFile),
+            ("Des liens copiés (presse-papiers)", ImportClipboard));
+        if (Playlists.All.Count > 0)
+            Action("", "Sauvegarder tout", () => ExportFile(Playlists.All, "Mes playlists RV Tube"));
+    }
+
+    void ShowMenu(FrameworkElement target, params (string text, Action action)[] items)
+    {
+        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom, FontSize = 14 };
+        foreach (var (text, action) in items)
+        {
+            var mi = new MenuItem { Header = text, Padding = new Thickness(6, 5, 6, 5) };
+            mi.Click += (_, _) => action();
+            menu.Items.Add(mi);
+        }
+        menu.IsOpen = true;
+    }
+
+    // ---------- Sauvegarde, import, partage ----------
+
+    static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+    void ExportFile(IList<Playlist> lists, string name)
+    {
+        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Sauvegarder", FileName = name.Trim(), InitialDirectory = Documents, AddExtension = true,
+            Filter = "Sauvegarde RV Tube (*.json)|*.json|Liste de liens YouTube (*.txt)|*.txt", DefaultExt = ".json",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            Playlists.Export(dlg.FileName, lists);
+            ShowToast((lists.Count == 1 ? $"Playlist « {lists[0].Name} »" : $"{lists.Count} playlists") +
+                      " sauvegardée" + (lists.Count == 1 ? "" : "s") + " dans " + System.IO.Path.GetFileName(dlg.FileName));
+        }
+        catch (Exception ex) { MessageBox.Show(this, "Impossible d'enregistrer le fichier :\n" + ex.Message, "Sauvegarder"); }
+    }
+
+    async void ImportFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Importer des playlists", InitialDirectory = Documents, Multiselect = true,
+            Filter = "Playlists (*.json;*.txt;*.m3u;*.m3u8;*.csv)|*.json;*.txt;*.m3u;*.m3u8;*.csv|Tous les fichiers|*.*",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        var lists = new List<Playlist>();
+        foreach (var f in dlg.FileNames)
+        {
+            try { lists.AddRange(Playlists.ReadFile(f)); }
+            catch (Exception ex) { MessageBox.Show(this, $"Impossible de lire {System.IO.Path.GetFileName(f)} :\n{ex.Message}", "Importer"); }
+        }
+        await ImportAsync(lists, "Aucune vidéo YouTube trouvée dans ce fichier.");
+    }
+
+    async void ImportClipboard()
+    {
+        var text = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+        // Un simple lien de playlist YouTube : l'ouvrir (on pourra l'enregistrer ensuite)
+        if (Playlists.ExtractIds(text).Count == 0 && text.Contains("list=")
+            && YoutubeExplode.Playlists.PlaylistId.TryParse(text.Trim()) is { } pl)
+        {
+            SelectTab(search: true);
+            await OpenYtPlaylistAsync(pl.Value, autoplay: false, startId: null);
+            ShowToast("Playlist YouTube ouverte : « Enregistrer dans mes playlists » pour la garder");
+            return;
+        }
+        await ImportAsync(Playlists.FromText(text, "Playlist importée"),
+            "Aucun lien YouTube dans le presse-papiers.\nCopiez d'abord le lien d'une playlist, ou une liste de liens de vidéos.");
+    }
+
+    async Task ImportAsync(List<Playlist> lists, string nothing)
+    {
+        if (lists.Sum(p => p.Items.Count) == 0) { MessageBox.Show(this, nothing, "Importer"); return; }
+        var added = Playlists.AddImported(lists);
+        SelectTab(search: false);
+        ShowMineIndex();
+        var n = added.Sum(p => p.Items.Count);
+        ShowToast(added.Count == 1 ? $"Playlist « {added[0].Name} » importée : {n} vidéos" : $"{added.Count} playlists importées : {n} vidéos");
+        await FillTitlesAsync(added);
+    }
+
+    /// <summary>Complète titre, chaîne, durée et miniature des vidéos importées à partir de simples liens.</summary>
+    async Task FillTitlesAsync(List<Playlist> lists)
+    {
+        var todo = lists.SelectMany(p => p.Items).Where(e => string.IsNullOrEmpty(e.Title)).ToList();
+        if (todo.Count == 0) return;
+        int done = 0, failed = 0;
+        using var sem = new SemaphoreSlim(4);
+        var tasks = todo.Select(async e =>
+        {
+            await sem.WaitAsync();
+            try
+            {
+                var v = Yt.Item(await Yt.Client.Videos.GetAsync(e.Id));
+                e.Title = v.Title; e.Author = v.Author; e.Duration = v.Duration; e.Thumb = v.Thumb;
+            }
+            catch { e.Title = "Vidéo " + e.Id; Interlocked.Increment(ref failed); }
+            finally
+            {
+                sem.Release();
+                var d = Interlocked.Increment(ref done);
+                if (d % 5 == 0 || d == todo.Count) _ = Dispatcher.BeginInvoke(() => ShowToast($"Lecture des titres : {d} / {todo.Count}"));
+            }
+        });
+        await Task.WhenAll(tasks);
+        Playlists.Save();
+        if (_view == "mine-index") ShowMineIndex();
+        else if (_view == "mine" && _openMine != null && lists.Contains(_openMine)) OpenMine(_openMine);
+        ShowToast(failed == 0 ? "Titres des vidéos récupérés"
+                              : $"Titres récupérés ; {failed} vidéo(s) introuvable(s) sur YouTube (supprimées ou privées ?)");
+    }
+
+    void SharePlaylist(Playlist p, FrameworkElement target)
+    {
+        if (p.Items.Count == 0) { ShowToast("Cette playlist est vide"); return; }
+        ShowMenu(target,
+            ("Copier le lien YouTube (s'ouvre partout)" + (p.Items.Count > 50 ? " — 50 premières vidéos" : ""), () =>
+            {
+                Clipboard.SetText(Playlists.ShareLink(p));
+                ShowToast("Lien copié : collez-le dans un message, il ouvre la playlist sur YouTube ou dans RV Tube");
+            }),
+            ("Copier la liste (titres et liens)", () => { Clipboard.SetText(Playlists.ShareText(p)); ShowToast("Liste copiée"); }),
+            ("Envoyer par e-mail…", () =>
+            {
+                // texte limité : les messageries n'acceptent pas les liens « mailto » trop longs
+                var body = Playlists.ShareText(p, 1500);
+                var url = "mailto:?subject=" + Uri.EscapeDataString("Playlist « " + p.Name + " »") + "&body=" + Uri.EscapeDataString(body);
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch { MessageBox.Show(this, "Aucune messagerie n'est configurée sur ce PC.\nUtilisez « Copier la liste » puis collez-la dans un message.", "Partager"); }
+            }),
+            ("Enregistrer dans un fichier (à envoyer)…", () => ExportFile(new[] { p }, p.Name)));
+    }
+
+    /// <summary>Lien de partage collé (plusieurs vidéos) : afficher la liste, prête à lire ou à enregistrer.</summary>
+    async Task OpenSharedAsync(List<string> ids)
+    {
+        SelectTab(search: true);
+        KindPanel.Visibility = Visibility.Collapsed;
+        var items = new ObservableCollection<VideoItem>();
+        var fromSearch = _searchItems.Count > 0;
+        ShowList(items, "yt", $"Playlist partagée  ·  {ids.Count} vidéos", "Playlist partagée", null, "Lecture de la playlist…");
+        if (fromSearch) Action("", "Résultats", ShowSearch);
+        Action("", "Tout lire", () => _ = PlayAllAsync(shuffle: false), primary: true);
+        Action("", "Aléatoire", () => _ = PlayAllAsync(shuffle: true));
+        Action("", "Enregistrer dans mes playlists", () => _ = SaveYtPlaylistAsync(items, null, "Playlist partagée"));
+        var found = new VideoItem?[ids.Count];
+        using var sem = new SemaphoreSlim(4);
+        await Task.WhenAll(ids.Select(async (id, i) =>
+        {
+            await sem.WaitAsync();
+            try { found[i] = Yt.Item(await Yt.Client.Videos.GetAsync(id)); }
+            catch { }
+            finally { sem.Release(); }
+        }));
+        if (!ReferenceEquals(_shown, items)) return;
+        foreach (var v in found) if (v != null) { _ = v.LoadImageAsync(); items.Add(v); }
+        MarkPlaying();
+        ResultsEmpty.Text = "Aucune de ces vidéos n'est disponible.";
+        if (items.Count > 0) await StartQueueAsync(items, items[0], null, "Playlist partagée");
     }
 
     void OpenMine(Playlist p)
@@ -182,6 +346,8 @@ public partial class MainWindow
         Action("", "Mes playlists", ShowMineIndex);
         Action("", "Tout lire", () => _ = PlayAllAsync(shuffle: false), primary: true);
         Action("", "Aléatoire", () => _ = PlayAllAsync(shuffle: true));
+        var share = Action("", "Partager", () => { });
+        share.Click += (_, _) => SharePlaylist(p, share);
         Action("", "Renommer", () =>
         {
             var name = Prompt("Renommer la playlist", "Nouveau nom :", p.Name);
@@ -309,6 +475,9 @@ public partial class MainWindow
                 var pl = (Playlist)v.Tag!;
                 Item("Ouvrir", () => OpenMine(pl));
                 Item("Tout lire", () => { OpenMine(pl); _ = PlayAllAsync(shuffle: false); }, pl.Items.Count > 0);
+                menu.Items.Add(new Separator());
+                Item("Partager…", () => SharePlaylist(pl, c), pl.Items.Count > 0);
+                Item("Sauvegarder dans un fichier…", () => ExportFile(new[] { pl }, pl.Name));
                 break;
         }
         menu.IsOpen = true;

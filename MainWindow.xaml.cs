@@ -136,6 +136,13 @@ public partial class MainWindow : Window
     {
         var q = SearchBox.Text.Trim();
         if (q.Length == 0) return;
+        // Lien de partage (plusieurs vidéos) ou liste de liens collée
+        var ids = Playlists.ExtractIds(q);
+        if (ids.Count > 1 || q.Contains("video_ids="))
+        {
+            await OpenSharedAsync(ids);
+            return;
+        }
         // Lien de playlist YouTube collé : ouvrir la playlist et la lire
         if (q.Contains("list=") && YoutubeExplode.Playlists.PlaylistId.TryParse(q) is { } pl)
         {

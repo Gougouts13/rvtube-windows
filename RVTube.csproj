@@ -10,7 +10,7 @@
     <RootNamespace>RVTube</RootNamespace>
     <Product>RV Tube</Product>
     <!-- Le robot GitHub augmente le dernier chiffre à chaque nouvelle version -->
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- Dépôt GitHub où chercher les mises à jour (le robot passe le sien) -->
     <UpdateRepo Condition="'$(UpdateRepo)' == ''">Gougouts13/rvtube-windows</UpdateRepo>
