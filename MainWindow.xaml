@@ -32,7 +32,7 @@
                         </StackPanel>
                     </Button>
                     <Button x:Name="VpnButton" Style="{StaticResource Ghost}" Margin="0,0,8,0" Click="Vpn_Click"
-                            ToolTip="VPN PIA : faire passer RV Tube par un proxy SOCKS5">
+                            ToolTip="VPN : activer PIA et choisir le pays">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="VpnIcon" FontFamily="{StaticResource Icons}" Text="&#xEA18;" Margin="0,2,8,0"/>
                             <TextBlock x:Name="VpnLabel" Text="VPN"/>

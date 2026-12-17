@@ -103,6 +103,13 @@ public partial class MainWindow : Window
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => UpdateTime();
+        if (Pia.Installed)
+        {
+            var piaTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            piaTimer.Tick += (_, _) => _ = PollPiaAsync();
+            piaTimer.Start();
+            _ = PollPiaAsync();
+        }
         _timer.Start();
 
         Loaded += async (_, _) =>
@@ -389,14 +396,41 @@ public partial class MainWindow : Window
 
     void Vpn_Click(object s, RoutedEventArgs e)
     {
-        if (Vpn.ShowDialog(this)) UpdateVpnLabel();
+        if (Pia.Installed) Pia.ShowDialog(this, () => _ = PollPiaAsync());
+        else if (Vpn.ShowDialog(this)) UpdateVpnLabel();
+    }
+
+    string _piaState = "", _piaRegion = "";
+    bool _piaPolling;
+
+    /// <summary>Lit l'état de PIA (toutes les 8 s) ; si la connexion change, repartir d'un client neuf.</summary>
+    async Task PollPiaAsync()
+    {
+        if (!Pia.Installed || _piaPolling) return;
+        _piaPolling = true;
+        try
+        {
+            var st = await Pia.StateAsync();
+            var reg = st == "Connected" ? await Pia.RegionAsync() : "";
+            var changed = (st, reg) != (_piaState, _piaRegion);
+            var first = _piaState.Length == 0;
+            _piaState = st; _piaRegion = reg;
+            if (changed && !first && st is "Connected" or "Disconnected") Vpn.Init();
+            UpdateVpnLabel();
+        }
+        catch { }
+        finally { _piaPolling = false; }
     }
 
     void UpdateVpnLabel()
     {
-        VpnLabel.Text = Vpn.Active ? "VPN actif" : "VPN";
-        VpnIcon.Foreground = Vpn.Active ? (System.Windows.Media.Brush)FindResource("Accent") : (System.Windows.Media.Brush)FindResource("Ink");
-        VpnLabel.FontWeight = Vpn.Active ? FontWeights.Bold : FontWeights.SemiBold;
+        var pia = _piaState == "Connected";
+        var on = pia || Vpn.Active;
+        VpnLabel.Text = pia ? "VPN : " + Pia.CountryOf(_piaRegion) : Vpn.Active ? "VPN actif" : "VPN";
+        VpnIcon.Foreground = on ? (System.Windows.Media.Brush)FindResource("Accent") : (System.Windows.Media.Brush)FindResource("Ink");
+        VpnLabel.FontWeight = on ? FontWeights.Bold : FontWeights.SemiBold;
+        VpnButton.ToolTip = pia ? $"VPN PIA activé : {Pia.LabelOf(_piaRegion)}. Cliquer pour changer de pays ou le couper."
+                                : "VPN : activer PIA et choisir le pays";
     }
 
     // ---------- Diffusion sur Chromecast ----------
