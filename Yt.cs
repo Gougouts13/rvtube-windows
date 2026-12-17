@@ -6,12 +6,16 @@ using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using YoutubeExplode;
 using YoutubeExplode.Common;
+using YoutubeExplode.Videos;
 using YoutubeExplode.Videos.Streams;
 using Container = YoutubeExplode.Videos.Streams.Container;
 
 namespace RVTube;
 
-/// <summary>Une vidéo dans la liste des résultats.</summary>
+/// <summary>
+/// Une ligne de la liste de droite : une vidéo, une playlist YouTube (Kind = "yt")
+/// ou une de mes playlists (Kind = "mine", Tag = la Playlist).
+/// </summary>
 public sealed class VideoItem : INotifyPropertyChanged
 {
     public required string Id { get; init; }
@@ -19,6 +23,13 @@ public sealed class VideoItem : INotifyPropertyChanged
     public required string Author { get; init; }
     public string Duration { get; init; } = "";
     public string? Thumb { get; init; }
+    public string Kind { get; init; } = "video";
+    public object? Tag { get; init; }
+    public bool IsList => Kind != "video";
+
+    bool _playing;
+    /// <summary>Vidéo en cours de lecture (repérée dans la liste).</summary>
+    public bool Playing { get => _playing; set { if (_playing == value) return; _playing = value; PropertyChanged?.Invoke(this, new(nameof(Playing))); } }
 
     System.Windows.Media.ImageSource? _image;
     /// <summary>Miniature, téléchargée par le client de l'appli (donc par le VPN s'il est actif).</summary>
@@ -85,23 +96,50 @@ public static class Yt
     public static string FormatTime(TimeSpan t) =>
         t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
 
-    public static async Task<List<VideoItem>> TakeAsync(IAsyncEnumerator<YoutubeExplode.Search.VideoSearchResult> it, int n)
+    static string? Thumb(IReadOnlyList<Thumbnail> t) =>
+        t.OrderBy(x => Math.Abs(x.Resolution.Width - 336)).FirstOrDefault()?.Url;
+
+    public static VideoItem Item(IVideo v) => new()
     {
-        var list = new List<VideoItem>();
-        while (list.Count < n && await it.MoveNextAsync())
+        Id = v.Id.Value,
+        Title = v.Title,
+        Author = v.Author.ChannelTitle,
+        Duration = v.Duration is { } d ? FormatTime(d) : "En direct",
+        Thumb = Thumb(v.Thumbnails),
+    };
+
+    public static VideoItem Item(YoutubeExplode.Search.PlaylistSearchResult p) => new()
+    {
+        Id = p.Id.Value,
+        Title = p.Title,
+        Author = p.Author?.ChannelTitle ?? "YouTube",
+        Duration = "Playlist",
+        Thumb = Thumb(p.Thumbnails),
+        Kind = "yt",
+    };
+
+    /// <summary>Lit la suite d'une liste YouTube, n éléments à la fois (résultats, playlist…).</summary>
+    public static Func<int, Task<List<VideoItem>>> Pager<T>(IAsyncEnumerable<T> source, Func<T, VideoItem> map)
+    {
+        var it = source.GetAsyncEnumerator();
+        var gate = new SemaphoreSlim(1, 1);
+        bool end = false;
+        return async n =>
         {
-            var v = it.Current;
-            list.Add(new VideoItem
+            await gate.WaitAsync();
+            try
             {
-                Id = v.Id.Value,
-                Title = v.Title,
-                Author = v.Author.ChannelTitle,
-                Duration = v.Duration is { } d ? FormatTime(d) : "En direct",
-                Thumb = v.Thumbnails.OrderBy(t => Math.Abs(t.Resolution.Width - 336)).FirstOrDefault()?.Url,
-            });
-        }
-        foreach (var v in list) _ = v.LoadImageAsync();
-        return list;
+                var list = new List<VideoItem>();
+                while (!end && list.Count < n)
+                {
+                    if (!await it.MoveNextAsync()) { end = true; break; }
+                    list.Add(map(it.Current));
+                }
+                foreach (var v in list) _ = v.LoadImageAsync();
+                return list;
+            }
+            finally { gate.Release(); }
+        };
     }
 
     /// <summary>Flux pour la lecture : vidéo H.264 jusqu'à 1080p + meilleur son (ou flux tout-en-un).</summary>

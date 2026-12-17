@@ -36,11 +36,32 @@ public partial class MainWindow : Window
 {
     readonly LibVLC _vlc;
     readonly MediaPlayer _mp;
-    readonly ObservableCollection<VideoItem> _results = new();
+    readonly ObservableCollection<VideoItem> _searchItems = new();
     readonly ObservableCollection<DownloadItem> _downloads = new();
     readonly DispatcherTimer _timer;
-    IAsyncEnumerator<VideoSearchResult>? _search;
     bool _loadingMore, _dragging, _fullscreen;
+
+    // Liste affichée à droite
+    ObservableCollection<VideoItem> _shown;
+    string _view = "search";             // search | yt | mine-index | mine
+    string _shownName = "";
+    Func<int, Task<List<VideoItem>>>? _more, _searchMore;
+    string _searchHeader = "";
+    string? _lastQuery;
+    Playlist? _openMine;
+    bool _suppressSel, _tabSwitching;
+
+    // File de lecture (playlist en cours)
+    ObservableCollection<VideoItem>? _queue;
+    Func<int, Task<List<VideoItem>>>? _queueMore;
+    string _queueName = "";
+    VideoItem? _qItem;
+    readonly HashSet<string> _played = new();
+    readonly Stack<VideoItem> _history = new();
+    bool _shuffle, _advancing;
+    int _repeat;                         // 0 non, 1 toute la playlist, 2 une vidéo
+    object? _castDoneFor;
+    readonly Random _rnd = new();
     string? _currentId, _currentTitle;
     StreamManifest? _manifest;
     YoutubeExplode.Videos.Video? _info;
@@ -58,13 +79,19 @@ public partial class MainWindow : Window
         _mp = new MediaPlayer(_vlc) { EnableHardwareDecoding = true };
         Video.Loaded += (_, _) => Video.MediaPlayer = _mp;
 
-        Results.ItemsSource = _results;
+        _shown = _searchItems;
+        Results.ItemsSource = _searchItems;
         DownloadsList.ItemsSource = _downloads;
+        Playlists.Load();
 
         _mp.Playing += (_, _) => Dispatcher.BeginInvoke(() => SetPlaying(true));
         _mp.Paused += (_, _) => Dispatcher.BeginInvoke(() => SetPlaying(false));
         _mp.Stopped += (_, _) => Dispatcher.BeginInvoke(() => SetPlaying(false));
-        _mp.EndReached += (_, _) => Dispatcher.BeginInvoke(() => SetPlaying(false));
+        _mp.EndReached += (_, _) => Dispatcher.BeginInvoke(async () =>
+        {
+            SetPlaying(false);
+            if (_queue != null) await NextAsync(auto: true);   // playlist : vidéo suivante
+        });
         _mp.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             SetPlaying(false);
@@ -102,24 +129,47 @@ public partial class MainWindow : Window
     {
         var q = SearchBox.Text.Trim();
         if (q.Length == 0) return;
-        // Lien YouTube collé : lecture directe
+        // Lien de playlist YouTube collé : ouvrir la playlist et la lire
+        if (q.Contains("list=") && YoutubeExplode.Playlists.PlaylistId.TryParse(q) is { } pl)
+        {
+            var start = q.Contains("v=") || q.Contains("youtu.be/") ? VideoId.TryParse(q)?.Value : null;
+            SelectTab(search: true);
+            await OpenYtPlaylistAsync(pl.Value, autoplay: true, startId: start);
+            return;
+        }
+        // Lien de vidéo collé : lecture directe
         if (VideoId.TryParse(q) is { } id && (q.Contains("youtu") || q.Length == 11))
         {
+            ClearQueue();
             await PlayAsync(id.Value, null);
             return;
         }
-        _results.Clear();
+        await SearchAsync(q);
+    }
+
+    async Task SearchAsync(string q)
+    {
+        _lastQuery = q;
+        SelectTab(search: true);
+        var lists = KindLists.IsChecked == true;
+        _searchItems.Clear();
+        _searchHeader = (lists ? "Playlists pour « " : "Résultats pour « ") + q + " »";
+        _searchMore = lists
+            ? Yt.Pager(Yt.Client.Search.GetPlaylistsAsync(q), p => Yt.Item(p))
+            : Yt.Pager(Yt.Client.Search.GetVideosAsync(q), v => Yt.Item(v));
+        ShowSearch();
         ResultsEmpty.Text = "Recherche…";
         ResultsEmpty.Visibility = Visibility.Visible;
-        ResultsHeader.Text = "Résultats pour « " + q + " »";
+        var more = _searchMore;
         try
         {
-            if (_search != null) await _search.DisposeAsync();
-            _search = Yt.Client.Search.GetVideosAsync(q).GetAsyncEnumerator();
-            foreach (var v in await Yt.TakeAsync(_search, 20)) _results.Add(v);
-            ResultsEmpty.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var first = await more(20);
+            if (more != _searchMore) return;
+            foreach (var v in first) _searchItems.Add(v);
+            MarkPlaying();
             ResultsEmpty.Text = "Aucun résultat.";
-            if (_results.Count > 0) Results.ScrollIntoView(_results[0]);
+            ResultsEmpty.Visibility = _searchItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_searchItems.Count > 0 && _view == "search") Results.ScrollIntoView(_searchItems[0]);
         }
         catch (Exception ex)
         {
@@ -128,34 +178,73 @@ public partial class MainWindow : Window
         }
     }
 
+    async void Kind_Checked(object s, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (_lastQuery != null) await SearchAsync(_lastQuery);
+    }
+
+    void Tab_Checked(object s, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _tabSwitching) return;
+        if (TabMine.IsChecked == true) ShowMineIndex();
+        else ShowSearch();
+    }
+
+    void SelectTab(bool search)
+    {
+        _tabSwitching = true;
+        (search ? TabSearch : TabMine).IsChecked = true;
+        _tabSwitching = false;
+        KindPanel.Visibility = search ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     async void Results_ScrollChanged(object s, ScrollChangedEventArgs e)
     {
         // Charger la suite quand on arrive en bas de la liste
-        if (_search == null || _loadingMore || e.ExtentHeight == 0) return;
+        if (_more == null || _loadingMore || e.ExtentHeight == 0) return;
         if (e.VerticalOffset + e.ViewportHeight < e.ExtentHeight - 300) return;
         _loadingMore = true;
-        try { foreach (var v in await Yt.TakeAsync(_search, 20)) _results.Add(v); }
+        var list = _shown;
+        try { foreach (var v in await _more(30)) list.Add(v); MarkPlaying(); UpdateQueueUi(); }
         catch { }
         finally { _loadingMore = false; }
     }
 
     async void Results_SelectionChanged(object s, SelectionChangedEventArgs e)
     {
-        if (Results.SelectedItem is VideoItem v && v.Id != _currentId) await PlayAsync(v.Id, v.Title);
+        if (_suppressSel || Results.SelectedItem is not VideoItem v) return;
+        switch (v.Kind)
+        {
+            case "yt":
+                await OpenYtPlaylistAsync(v.Id, autoplay: false, startId: null);
+                break;
+            case "mine":
+                OpenMine((Playlist)v.Tag!);
+                break;
+            default:
+                if (_view is "yt" or "mine") await StartQueueAsync(_shown, v, _view == "yt" ? _more : null, _shownName);
+                else if (v.Id != _currentId) { ClearQueue(); await PlayAsync(v.Id, v.Title); }
+                break;
+        }
     }
 
     // ---------- Lecture ----------
 
-    async Task PlayAsync(string id, string? title)
+    async Task PlayAsync(string id, string? title, bool retry = true)
     {
         _currentId = id;
         _manifest = null;
         _info = null;
+        MarkPlaying();
         DownloadButton.IsEnabled = false;
         CastButton.IsEnabled = false;
         CopyButton.IsEnabled = true;
+        AddButton.IsEnabled = true;
         TitleText.Text = title ?? "";
         SubText.Text = "";
+        TimeText.Text = "0:00 / 0:00";
+        PosSlider.Value = 0;
         ShowMessage("Chargement…");
         await Task.Run(() => _mp.Stop());
         try
@@ -190,6 +279,12 @@ public partial class MainWindow : Window
             if (id != _currentId) return;
             _info = info;
             ShowInfo(info);
+        }
+        catch (Exception ex) when (retry && id == _currentId && ex.Message.Contains("403"))
+        {
+            // YouTube a refusé : on repart d'une connexion neuve (nouveaux cookies) et on réessaie une fois
+            Vpn.Init();
+            await PlayAsync(id, title, retry: false);
         }
         catch (Exception ex)
         {
@@ -390,6 +485,13 @@ public partial class MainWindow : Window
     void UpdateCastUi()
     {
         CastLabel.Text = CastSession.Active ? "Arrêter la diffusion" : "Caster";
+        // Fin d'une vidéo sur l'appareil : suivante de la playlist (une seule fois par vidéo)
+        if (CastSession.Active && CastSession.PlayerState == "IDLE" && CastSession.IdleReason == "FINISHED"
+            && _queue != null && !_advancing && CastSession.Media is { } m && !ReferenceEquals(m, _castDoneFor))
+        {
+            _castDoneFor = m;
+            _ = NextAsync(auto: true);
+        }
         if (!CastSession.Active && _wasCasting)
         {
             _wasCasting = false;
@@ -440,6 +542,8 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Space: TogglePlay(); e.Handled = true; break;
+            case Key.N when _queue != null: _ = NextAsync(auto: false); e.Handled = true; break;
+            case Key.P when _queue != null: _ = PrevAsync(); e.Handled = true; break;
             case Key.F or Key.F11: SetFullscreen(!_fullscreen); e.Handled = true; break;
             case Key.Left when !inList: Seek(-10_000); e.Handled = true; break;
             case Key.Right when !inList: Seek(10_000); e.Handled = true; break;

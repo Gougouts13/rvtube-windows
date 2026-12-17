@@ -54,7 +54,7 @@
                 </Button>
                 <Grid>
                     <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" KeyDown="SearchBox_KeyDown" TextChanged="SearchBox_TextChanged"/>
-                    <TextBlock x:Name="SearchHint" Text="Rechercher une vidéo ou coller un lien YouTube" IsHitTestVisible="False"
+                    <TextBlock x:Name="SearchHint" Text="Rechercher une vidéo ou coller un lien YouTube (vidéo ou playlist)" IsHitTestVisible="False"
                                FontSize="16" Foreground="#9A8C83" VerticalAlignment="Center" Margin="18,0,0,0"/>
                 </Grid>
             </DockPanel>
@@ -80,7 +80,7 @@
                         <Grid x:Name="Overlay" Background="#01000000" MouseLeftButtonDown="Overlay_MouseLeftButtonDown">
                             <TextBlock x:Name="OverlayText" Foreground="White" FontSize="18" TextWrapping="Wrap" TextAlignment="Center"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" MaxWidth="700"
-                                       Text="Recherchez une vidéo en haut, ou collez un lien YouTube.&#x0a;&#x0a;Aucune publicité · téléchargement en un clic"/>
+                                       Text="Recherchez une vidéo en haut, ou collez un lien YouTube.&#x0a;&#x0a;Aucune publicité · téléchargement en un clic · playlists"/>
                         </Grid>
                     </vlc:VideoView>
                 </Border>
@@ -88,12 +88,20 @@
                 <!-- Commandes de lecture -->
                 <Border Grid.Row="1" Background="#141110" Padding="8,4">
                     <DockPanel>
+                        <Button x:Name="PrevButton" DockPanel.Dock="Left" Style="{StaticResource PlayerBtn}" Content="&#xE892;"
+                                Click="Prev_Click" ToolTip="Vidéo précédente de la playlist (P)" Visibility="Collapsed"/>
                         <Button x:Name="PlayButton" DockPanel.Dock="Left" Style="{StaticResource PlayerBtn}" Content="&#xE768;"
                                 Click="PlayPause_Click" ToolTip="Lecture / pause (Espace)"/>
+                        <Button x:Name="NextButton" DockPanel.Dock="Left" Style="{StaticResource PlayerBtn}" Content="&#xE893;"
+                                Click="Next_Click" ToolTip="Vidéo suivante de la playlist (N)" Visibility="Collapsed"/>
                         <TextBlock x:Name="TimeText" DockPanel.Dock="Left" Foreground="#E6DDD7" FontSize="13" VerticalAlignment="Center"
                                    Margin="8,0,12,0" Text="0:00 / 0:00" MinWidth="96"/>
                         <Button x:Name="FullButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE740;"
                                 Click="Fullscreen_Click" ToolTip="Plein écran (F, Échap pour sortir)"/>
+                        <Button x:Name="RepeatButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8EE;"
+                                Click="Repeat_Click" ToolTip="Répéter : non" Foreground="#8A7F79" Visibility="Collapsed"/>
+                        <Button x:Name="ShuffleButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8B1;"
+                                Click="Shuffle_Click" ToolTip="Lecture aléatoire : non" Foreground="#8A7F79" Visibility="Collapsed"/>
                         <Slider x:Name="VolumeSlider" DockPanel.Dock="Right" Width="100" Minimum="0" Maximum="100" Value="100"
                                 VerticalAlignment="Center" Margin="4,0,8,0" ValueChanged="Volume_ValueChanged" ToolTip="Volume (flèches haut/bas)"
                                 Focusable="False"/>
@@ -107,6 +115,8 @@
 
                 <!-- Titre et boutons -->
                 <StackPanel x:Name="InfoPanel" Grid.Row="2" Margin="2,14,2,0">
+                    <TextBlock x:Name="QueueText" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
+                               Margin="0,0,0,4" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="TitleText" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis" MaxHeight="60"/>
                     <DockPanel Margin="0,8,0,0">
@@ -121,6 +131,13 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE71B;" Margin="0,2,8,0"/>
                                     <TextBlock Text="Copier le lien"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AddButton" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="AddToPlaylist_Click" IsEnabled="False"
+                                    ToolTip="Ajouter cette vidéo à une de mes playlists">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE710;" Margin="0,2,8,0"/>
+                                    <TextBlock Text="Playlist"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="CastButton" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="Cast_Click" IsEnabled="False"
@@ -171,10 +188,28 @@
             <!-- Résultats -->
             <Border x:Name="ResultsPanel" Grid.Column="1" Background="White" BorderBrush="#EAE1DA" BorderThickness="1,0,0,0">
                 <DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="16,10,14,0">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="TabSearch" GroupName="tab" Style="{StaticResource Tab}" Content="Recherche"
+                                         IsChecked="True" Checked="Tab_Checked"/>
+                            <RadioButton x:Name="TabMine" GroupName="tab" Style="{StaticResource Tab}" Content="Mes playlists"
+                                         Checked="Tab_Checked"/>
+                        </StackPanel>
+                        <StackPanel x:Name="KindPanel" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    ToolTip="Chercher des vidéos ou des playlists YouTube">
+                            <RadioButton x:Name="KindVideos" GroupName="kind" Style="{StaticResource Chip}" Content="Vidéos"
+                                         IsChecked="True" Checked="Kind_Checked"/>
+                            <RadioButton x:Name="KindLists" GroupName="kind" Style="{StaticResource Chip}" Content="Playlists"
+                                         Checked="Kind_Checked"/>
+                        </StackPanel>
+                    </Grid>
                     <TextBlock x:Name="ResultsHeader" DockPanel.Dock="Top" Text="Résultats" FontSize="15" FontWeight="SemiBold"
-                               Foreground="{StaticResource Accent}" Margin="16,14,16,6"/>
+                               Foreground="{StaticResource Ink}" Margin="16,10,16,6" TextWrapping="Wrap" MaxHeight="44"
+                               TextTrimming="CharacterEllipsis"/>
+                    <WrapPanel x:Name="ListActions" DockPanel.Dock="Top" Margin="16,0,10,4"/>
                     <Grid>
                         <ListBox x:Name="Results" BorderThickness="0" Background="Transparent" SelectionChanged="Results_SelectionChanged"
+                                 PreviewMouseRightButtonDown="Results_RightClick" KeyDown="Results_KeyDown"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
                                  ScrollViewer.ScrollChanged="Results_ScrollChanged" HorizontalContentAlignment="Stretch">
                             <ListBox.ItemContainerStyle>
@@ -213,10 +248,16 @@
                                             </Border>
                                             <Border Background="#CC000000" CornerRadius="4" Padding="5,1" Margin="5"
                                                     HorizontalAlignment="Right" VerticalAlignment="Bottom">
-                                                <TextBlock Text="{Binding Duration}" Foreground="White" FontSize="11.5" FontWeight="SemiBold"/>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8FD;" Foreground="White" FontSize="11"
+                                                               Margin="0,2,5,0" Visibility="{Binding IsList, Converter={StaticResource BoolVis}}"/>
+                                                    <TextBlock Text="{Binding Duration}" Foreground="White" FontSize="11.5" FontWeight="SemiBold"/>
+                                                </StackPanel>
                                             </Border>
                                         </Grid>
                                         <StackPanel VerticalAlignment="Top">
+                                            <TextBlock Text="▶ En lecture" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource Accent}"
+                                                       Margin="0,0,0,2" Visibility="{Binding Playing, Converter={StaticResource BoolVis}}"/>
                                             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
                                                        TextWrapping="Wrap" MaxHeight="58" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding Author}" FontSize="12.5" Foreground="{StaticResource Muted}" Margin="0,4,0,0"
@@ -230,6 +271,11 @@
                                    FontSize="14" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="30"/>
                     </Grid>
                 </DockPanel>
+            </Border>
+            <!-- Petit message de confirmation -->
+            <Border x:Name="Toast" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,24"
+                    Background="#2B211C" CornerRadius="16" Padding="16,8" Visibility="Collapsed" IsHitTestVisible="False">
+                <TextBlock x:Name="ToastText" Foreground="White" FontSize="13.5" TextWrapping="Wrap"/>
             </Border>
         </Grid>
     </Grid>
