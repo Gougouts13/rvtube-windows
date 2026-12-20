@@ -26,6 +26,8 @@ public sealed class VideoItem : INotifyPropertyChanged
     public string Kind { get; init; } = "video";
     public object? Tag { get; init; }
     public bool IsList => Kind != "video";
+    /// <summary>Une de mes playlists (corbeille affichée dans la liste).</summary>
+    public bool IsMine => Kind == "mine";
 
     bool _playing;
     /// <summary>Vidéo en cours de lecture (repérée dans la liste).</summary>

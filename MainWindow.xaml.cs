@@ -543,6 +543,7 @@ public partial class MainWindow : Window
 
     void Overlay_MouseLeftButtonDown(object s, MouseButtonEventArgs e)
     {
+        if (_floating) _float?.Activate();   // garder les raccourcis clavier
         if (e.ClickCount == 2) SetFullscreen(!_fullscreen);
         else TogglePlay();
     }
@@ -551,6 +552,7 @@ public partial class MainWindow : Window
 
     void SetFullscreen(bool on)
     {
+        if (_floating) { SetFloatFull(!_floatFull); return; }   // la vidéo est dans la fenêtre flottante
         if (on == _fullscreen) return;
         _fullscreen = on;
         var vis = on ? Visibility.Collapsed : Visibility.Visible;
@@ -585,6 +587,7 @@ public partial class MainWindow : Window
             case Key.Space: TogglePlay(); e.Handled = true; break;
             case Key.N when _queue != null: _ = NextAsync(auto: false); e.Handled = true; break;
             case Key.P when _queue != null: _ = PrevAsync(); e.Handled = true; break;
+            case Key.D: _ = SetFloatingAsync(!_floating); e.Handled = true; break;
             case Key.F or Key.F11: SetFullscreen(!_fullscreen); e.Handled = true; break;
             case Key.Left when !inList: Seek(-10_000); e.Handled = true; break;
             case Key.Right when !inList: Seek(10_000); e.Handled = true; break;

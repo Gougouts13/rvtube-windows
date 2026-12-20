@@ -370,15 +370,25 @@ public partial class MainWindow
             _shownName = p.Name;
             ResultsHeader.Text = MineHeader(p);
         });
-        Action("", "Supprimer", () =>
-        {
-            if (MessageBox.Show(this, $"Supprimer la playlist « {p.Name} » ?\n\nLes vidéos restent sur YouTube ; seule la liste est effacée.",
-                    "Supprimer la playlist", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            Playlists.All.Remove(p);
-            Playlists.Save();
-            ShowMineIndex();
-            ShowToast($"Playlist « {p.Name} » supprimée");
-        });
+        Action("", "Effacer la playlist", () => DeleteMine(p));
+    }
+
+    void DeleteMine_Click(object s, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((s as FrameworkElement)?.Tag is VideoItem { Tag: Playlist p }) DeleteMine(p);
+    }
+
+    /// <summary>Efface une de mes playlists, après confirmation.</summary>
+    void DeleteMine(Playlist p)
+    {
+        if (MessageBox.Show(this, $"Effacer la playlist « {p.Name} » ?\n\nLes vidéos restent sur YouTube ; seule la liste est effacée.",
+                "Effacer la playlist", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        Playlists.All.Remove(p);
+        Playlists.Save();
+        if (ReferenceEquals(_openMine, p)) _openMine = null;
+        ShowMineIndex();
+        ShowToast($"Playlist « {p.Name} » effacée");
     }
 
     static string MineHeader(Playlist p) =>
@@ -497,6 +507,8 @@ public partial class MainWindow
                 Item("Partager…", () => SharePlaylist(pl, c), pl.Items.Count > 0);
                 Item("Sauvegarder dans un fichier…", () => ExportFile(new[] { pl }, pl.Name));
                 Item("Télécharger toute la playlist…", () => DownloadAllMenu(c, () => Task.FromResult(pl.Items.Select(e => e.ToItem()).ToList()), pl.Name), pl.Items.Count > 0);
+                menu.Items.Add(new Separator());
+                Item("Effacer la playlist…", () => DeleteMine(pl));
                 break;
         }
         menu.IsOpen = true;
@@ -504,7 +516,13 @@ public partial class MainWindow
 
     void Results_KeyDown(object s, KeyEventArgs e)
     {
-        // Suppr : retirer de la playlist la vidéo qui a le focus
+        // Suppr : effacer la playlist qui a le focus, ou retirer de la playlist la vidéo qui a le focus
+        if (e.Key == Key.Delete && Keyboard.FocusedElement is ListBoxItem { DataContext: VideoItem { Tag: Playlist mine } })
+        {
+            e.Handled = true;
+            DeleteMine(mine);
+            return;
+        }
         if (e.Key != Key.Delete || _view != "mine" || _openMine is not { } p) return;
         if (Keyboard.FocusedElement is ListBoxItem { DataContext: VideoItem v }) { RemoveFromMine(p, v); e.Handled = true; }
     }

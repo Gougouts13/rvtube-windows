@@ -75,7 +75,7 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <Border Background="Black">
+                <Border x:Name="VideoHost" Background="Black">
                     <vlc:VideoView x:Name="Video" Background="Black">
                         <Grid x:Name="Overlay" Background="#01000000" MouseLeftButtonDown="Overlay_MouseLeftButtonDown">
                             <TextBlock x:Name="OverlayText" Foreground="White" FontSize="18" TextWrapping="Wrap" TextAlignment="Center"
@@ -98,6 +98,8 @@
                                    Margin="8,0,12,0" Text="0:00 / 0:00" MinWidth="96"/>
                         <Button x:Name="FullButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE740;"
                                 Click="Fullscreen_Click" ToolTip="Plein écran (F, Échap pour sortir)"/>
+                        <Button x:Name="FloatButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8A7;"
+                                Click="Float_Click" ToolTip="Fenêtre flottante (D)"/>
                         <Button x:Name="RepeatButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8EE;"
                                 Click="Repeat_Click" ToolTip="Répéter : non" Foreground="#8A7F79" Visibility="Collapsed"/>
                         <Button x:Name="ShuffleButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8B1;"
@@ -263,6 +265,10 @@
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="9,7" Margin="8,0,0,0"
+                                                VerticalAlignment="Center" FontFamily="{StaticResource Icons}" FontWeight="Normal" Content="&#xE74D;"
+                                                Focusable="False" Click="DeleteMine_Click" Tag="{Binding}" ToolTip="Effacer cette playlist"
+                                                Visibility="{Binding IsMine, Converter={StaticResource BoolVis}}"/>
                                         <StackPanel VerticalAlignment="Top">
                                             <TextBlock Text="▶ En lecture" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource Accent}"
                                                        Margin="0,0,0,2" Visibility="{Binding Playing, Converter={StaticResource BoolVis}}"/>
