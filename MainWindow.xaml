@@ -98,6 +98,8 @@
                                    Margin="8,0,12,0" Text="0:00 / 0:00" MinWidth="96"/>
                         <Button x:Name="FullButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE740;"
                                 Click="Fullscreen_Click" ToolTip="Plein écran (F, Échap pour sortir)"/>
+                        <Button x:Name="SubButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE7F0;"
+                                Click="Subs_Click" ToolTip="Sous-titres (C)"/>
                         <Button x:Name="FloatButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8A7;"
                                 Click="Float_Click" ToolTip="Fenêtre flottante (D)"/>
                         <Button x:Name="RepeatButton" DockPanel.Dock="Right" Style="{StaticResource PlayerBtn}" Content="&#xE8EE;"

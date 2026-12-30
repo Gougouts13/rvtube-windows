@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     public MainWindow(string? startUrl = null)
     {
         InitializeComponent();
-        _vlc = new LibVLC("--no-video-title-show", "--network-caching=2500");
+        _vlc = new LibVLC("--no-video-title-show", "--network-caching=2500", "--subsdec-encoding=UTF-8");
         _mp = new MediaPlayer(_vlc) { EnableHardwareDecoding = true };
         Video.Loaded += (_, _) => Video.MediaPlayer = _mp;
 
@@ -83,6 +83,7 @@ public partial class MainWindow : Window
         Results.ItemsSource = _searchItems;
         DownloadsList.ItemsSource = _downloads;
         Playlists.Load();
+        InitSubtitles();
 
         _mp.Playing += (_, _) => Dispatcher.BeginInvoke(() => SetPlaying(true));
         _mp.Paused += (_, _) => Dispatcher.BeginInvoke(() => SetPlaying(false));
@@ -250,6 +251,7 @@ public partial class MainWindow : Window
         _currentId = id;
         _manifest = null;
         _info = null;
+        ResetSubtitles();
         MarkPlaying();
         DownloadButton.IsEnabled = false;
         CastButton.IsEnabled = false;
@@ -288,6 +290,7 @@ public partial class MainWindow : Window
             if (_keyA != null) media.AddSlave(MediaSlaveType.Audio, 4, $"http://127.0.0.1:{Relay.LocalPort}/s/{_keyA}");
             _mp.Play(media);
             media.Dispose();
+            _ = LoadSubtitlesAsync(id);
 
             var info = await videoTask;
             if (id != _currentId) return;
@@ -587,6 +590,7 @@ public partial class MainWindow : Window
             case Key.Space: TogglePlay(); e.Handled = true; break;
             case Key.N when _queue != null: _ = NextAsync(auto: false); e.Handled = true; break;
             case Key.P when _queue != null: _ = PrevAsync(); e.Handled = true; break;
+            case Key.C: ToggleSubtitles(); e.Handled = true; break;
             case Key.D: _ = SetFloatingAsync(!_floating); e.Handled = true; break;
             case Key.F or Key.F11: SetFullscreen(!_fullscreen); e.Handled = true; break;
             case Key.Left when !inList: Seek(-10_000); e.Handled = true; break;

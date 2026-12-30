@@ -127,6 +127,8 @@ public partial class MainWindow
         var next = Btn("\uE893", "Vidéo suivante (N)", Next_Click, Dock.Left);
         next.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = NextButton });
 
+        var cc = Btn("\uE7F0", "Sous-titres (C)", Subs_Click, Dock.Right);
+        cc.SetBinding(ForegroundProperty, new Binding("Foreground") { Source = SubButton });
         var dock = Btn("\uE73F", "Remettre la vidéo dans RV Tube (D)", Float_Click, Dock.Right);
         _floatFullButton = Btn("\uE740", "Plein écran (F, Échap pour sortir)", (_, _) => SetFloatFull(!_floatFull), Dock.Right);
         _pinButton = Btn("\uE718", "", (_, _) => ToggleOnTop(), Dock.Right);
@@ -156,7 +158,7 @@ public partial class MainWindow
         pos.PreviewMouseLeftButtonDown += Pos_MouseDown;
         pos.PreviewMouseLeftButtonUp += Pos_MouseUp;
 
-        var bar = new DockPanel { Children = { prev, play, next, time, dock, _floatFullButton, _pinButton, volume, pos } };
+        var bar = new DockPanel { Children = { prev, play, next, time, dock, _floatFullButton, cc, _pinButton, volume, pos } };
         var controls = new Border { Background = new SolidColorBrush(Color.FromRgb(0x14, 0x11, 0x10)), Padding = new Thickness(6, 2, 6, 2), Child = bar };
         DockPanel.SetDock(controls, Dock.Bottom);
         _floatVideo = new Border { Background = Brushes.Black };
